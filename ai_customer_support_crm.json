@@ -1,0 +1,619 @@
+{
+  "name": "Project 7 - AI Customer Support CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "3b66559c-6627-47aa-a44e-973a56b82cc9",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -240,
+        160
+      ],
+      "id": "eaaa599f-b49b-47bd-b976-4d0dd6e9b075",
+      "name": "Receive Message",
+      "webhookId": "3b66559c-6627-47aa-a44e-973a56b82cc9"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n    \"system_instruction\": {\n        \"parts\": [\n            {\"text\": \"AI berperan sebagai asisten customer service yang mengklasifikasikan pesan, menentukan tingkat urgensi, membuat ringkasan singkat 1 kalimat untuk owner, dan menulis balasan sopan/empatik untuk pelanggan\"}\n        ]\n    },\n    \"contents\": [\n      {\n        \"parts\": [\n          { \"text\": {{ JSON.stringify($json.body.message) }} }\n        ]\n      }\n    ],\n    \"generationConfig\": {\n        \"responseMimeType\": \"application/json\",\n        \"responseSchema\": {\n            \"type\": \"OBJECT\",\n            \"properties\": {\n                \"kategori\": {\n                    \"type\": \"STRING\",\n                    \"enum\": [\"KELUHAN\", \"PERTANYAAN\", \"PESANAN\", \"LAINNYA\"]\n                },\n                \"urgensi\": {\n                    \"type\": \"STRING\",\n                    \"enum\": [\"TINGGI\", \"SEDANG\", \"RENDAH\"]\n                },\n                \"ringkasan\": {\"type\": \"STRING\"},\n                \"balasan_pelanggan\": {\"type\": \"STRING\"}\n            },\n            \"required\": [\"kategori\", \"urgensi\", \"ringkasan\", \"balasan_pelanggan\"]\n        }\n    }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        208,
+        64
+      ],
+      "id": "0de0489a-aa42-4378-b2ac-fd6aeb1b9ba6",
+      "name": "Classify Message",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "QZmyh0aVHJeWMMMk",
+          "name": "Gemini API Key"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.parse($json.candidates[0].content.parts[0].text) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        432,
+        -32
+      ],
+      "id": "1e4be25a-d3b2-480b-bf00-77b74c2eddfd",
+      "name": "Parse AI Output"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Parse AI Output').item.json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1776,
+        -32
+      ],
+      "id": "5d465f25-075d-41f0-a198-254b55832509",
+      "name": "Send Response"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9c208c32-5e10-4dbd-b81b-9f084aa18971",
+              "leftValue": "={{ $json.kategori }}",
+              "rightValue": "KELUHAN",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        656,
+        -32
+      ],
+      "id": "23137f2b-0818-4d53-b2d2-c7dd2d4dac60",
+      "name": "Is Complaint?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"ai_service_unavailable\",\n  \"message\": \"Layanan AI sedang sibuk, silakan coba beberapa saat lagi.\"\n}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        432,
+        160
+      ],
+      "id": "b43f659e-884d-4b7d-bd9f-376994968bb6",
+      "name": "Send AI Error"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "customer_complaints",
+          "mode": "list",
+          "cachedResultName": "customer_complaints"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "customer_name": "={{ $('Receive Message').item.json.body.name }}",
+            "message": "={{ $('Receive Message').item.json.body.message }}",
+            "priority": "={{ $('Parse AI Output').item.json.urgensi }}",
+            "customer_id": "={{ $json.id }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_name",
+              "displayName": "customer_name",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "priority",
+              "displayName": "priority",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1104,
+        -96
+      ],
+      "id": "697bc8d9-e78a-45ac-8784-8bb1b649bf57",
+      "name": "Save Complaint to Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "nWqfP8n42hEq9hWO",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "customers",
+          "mode": "list",
+          "cachedResultName": "customers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "email": "={{ $('Receive Message').item.json.body.email }}",
+            "name": "={{ $('Receive Message').item.json.body.name }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        880,
+        -96
+      ],
+      "id": "ffbd33db-a241-41ac-8a72-53ec8b10692b",
+      "name": "Upsert Customer",
+      "retryOnFail": true,
+      "credentials": {
+        "postgres": {
+          "id": "nWqfP8n42hEq9hWO",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "423a405b-5e81-4849-a4d7-bbc1c3e96095",
+              "leftValue": "={{ $json.body.name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "e8697aba-8823-4faf-abd9-27b4eb07eb1d",
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "b5ed35c8-4090-4f76-bb68-0d4643a6cd38",
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "@",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "0732b9e1-316e-444e-9c1a-6d3c329b5bb6",
+              "leftValue": "={{ $json.body.message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -16,
+        160
+      ],
+      "id": "96e9c47d-a7d2-4c2f-b6f6-e9135b60bba0",
+      "name": "Validate Input"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b3dc55f3-e06b-4407-9f36-4e5ca1aa16d9",
+              "leftValue": "={{ $('Parse AI Output').item.json.urgensi }}",
+              "rightValue": "TINGGI",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1328,
+        -96
+      ],
+      "id": "f90336d7-bf3e-4afd-b296-11fc039a3996",
+      "name": "Is High Priority?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://webhook.site/your-alert-webhook-url",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "alert_type",
+              "value": "HIGH_PRIORITY_COMPLAINT"
+            },
+            {
+              "name": "complaint_id",
+              "value": "={{ $('Save Complaint to Postgres').item.json.id }}"
+            },
+            {
+              "name": "customer_name",
+              "value": "={{ $('Receive Message').item.json.body.name }}"
+            },
+            {
+              "name": "customer_email",
+              "value": "={{ $('Receive Message').item.json.body.email }}"
+            },
+            {
+              "name": "summary",
+              "value": "={{ $('Parse AI Output').item.json.ringkasan }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1552,
+        -176
+      ],
+      "id": "6c7947ea-eb5b-43c8-a2bf-d02e4437ac7b",
+      "name": "Send High Priority Alert",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"error\",\n  \"message\": \"Invalid input: name, valid email, and message are required.\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        208,
+        256
+      ],
+      "id": "cbf5ca6e-8d6f-4348-ba05-13c06467d1d8",
+      "name": "Send Validation Error"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Receive Message": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Message": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send AI Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Output": {
+      "main": [
+        [
+          {
+            "node": "Is Complaint?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Complaint?": {
+      "main": [
+        [
+          {
+            "node": "Upsert Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Complaint to Postgres": {
+      "main": [
+        [
+          {
+            "node": "Is High Priority?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Customer": {
+      "main": [
+        [
+          {
+            "node": "Save Complaint to Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Classify Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is High Priority?": {
+      "main": [
+        [
+          {
+            "node": "Send High Priority Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send High Priority Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b2ba1abe-bafe-4490-b0ac-169eb3135375",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a3ca47ccdfc73cdb490993f5b995ff0a36d2a1d9bdcbdc4bbae6b47162172f8b"
+  },
+  "nodeGroups": [],
+  "id": "yYiXVRCcm9Jr7WL1",
+  "tags": []
+}
