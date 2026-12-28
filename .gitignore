@@ -1,0 +1,8 @@
+# Windows system files
+desktop.ini
+Thumbs.db
+
+# Python cache & local env
+__pycache__/
+*.pyc
+.env
